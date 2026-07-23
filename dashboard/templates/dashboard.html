@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Alpha — Dashboard</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0a0e1a;
+      color: #e2e8f0;
+      padding: 20px;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 30px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #1e293b;
+    }
+    h1 { font-size: 24px; color: #f1f5f9; }
+    .status-badge {
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .status-active { background: #064e3b; color: #6ee7b7; }
+    .status-killed { background: #7f1d1d; color: #fca5a5; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 20px;
+      margin-bottom: 30px;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card h2 {
+      font-size: 14px;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 15px;
+    }
+    .metric {
+      font-size: 32px;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+    .metric-sub {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-top: 5px;
+    }
+    .positive { color: #10b981; }
+    .negative { color: #ef4444; }
+    .neutral { color: #94a3b8; }
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .table th, .table td {
+      padding: 10px 8px;
+      text-align: left;
+      border-bottom: 1px solid #1f2937;
+    }
+    .table th {
+      color: #94a3b8;
+      text-transform: uppercase;
+      font-size: 11px;
+      letter-spacing: 0.5px;
+    }
+    .table tr:hover { background: #1e293b; }
+    .full-width { grid-column: 1 / -1; }
+    .kill-btn {
+      background: #7f1d1d;
+      color: #fca5a5;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .kill-btn:hover { background: #991b1b; color: #fee2e2; }
+    .resume-btn {
+      background: #064e3b;
+      color: #6ee7b7;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-critical { background: #7f1d1d; color: #fca5a5; }
+    .badge-high { background: #78350f; color: #fbbf24; }
+    .badge-medium { background: #1e40af; color: #93c5fd; }
+    .summary-box {
+      background: #1e293b;
+      padding: 15px;
+      border-radius: 8px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+    }
+    .refresh-time {
+      font-size: 12px;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>🧠 Smart Alpha</h1>
+    <div class="refresh-time" id="refresh-time">Loading...</div>
+  </div>
+  <div style="display:flex; gap:15px; align-items:center;">
+    <span class="status-badge" id="status-badge">Loading...</span>
+    <button id="kill-btn" class="kill-btn" onclick="toggleKill()">🚨 Kill Switch</button>
+  </div>
+</header>
+
+<!-- Portfolio Overview -->
+<div class="grid">
+  <div class="card">
+    <h2>Current Equity</h2>
+    <div class="metric" id="equity">$0.00</div>
+    <div class="metric-sub" id="pnl">P&L: $0.00 (0.00%)</div>
+  </div>
+  <div class="card">
+    <h2>Drawdown</h2>
+    <div class="metric" id="drawdown">0.00%</div>
+    <div class="metric-sub" id="max-drawdown">Max: 0.00%</div>
+  </div>
+  <div class="card">
+    <h2>Open Positions</h2>
+    <div class="metric" id="open-count">0</div>
+    <div class="metric-sub" id="closed-count">Closed: 0</div>
+  </div>
+  <div class="card">
+    <h2>Signals (24h)</h2>
+    <div class="metric" id="signals-count">0</div>
+    <div class="metric-sub">Across all agents</div>
+  </div>
+</div>
+
+<!-- Claude AI Summary -->
+<div class="card full-width" style="margin-bottom:20px;">
+  <h2>🧠 Claude AI Daily Summary</h2>
+  <div class="summary-box" id="ai-summary">Loading...</div>
+</div>
+
+<!-- Arbitrage & Signals -->
+<div class="grid">
+  <div class="card full-width">
+    <h2>🎯 Top Arbitrage Opportunities</h2>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Profit %</th>
+          <th>Urgency</th>
+          <th>Detected</th>
+        </tr>
+      </thead>
+      <tbody id="arb-body">
+        <tr><td colspan="5" class="neutral">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Positions & Elite Wallets -->
+<div class="grid">
+  <div class="card">
+    <h2>📊 Open Positions</h2>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Symbol</th>
+          <th>Strategy</th>
+          <th>Entry</th>
+          <th>Size</th>
+        </tr>
+      </thead>
+      <tbody id="positions-body">
+        <tr><td colspan="4" class="neutral">No open positions</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>👑 Top Elite Wallets</h2>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Wallet</th>
+          <th>Win Rate</th>
+          <th>Sharpe</th>
+          <th>Trades</th>
+        </tr>
+      </thead>
+      <tbody id="wallets-body">
+        <tr><td colspan="4" class="neutral">Run Agent 1 to populate</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Volume Spikes & Recent Signals -->
+<div class="grid">
+  <div class="card">
+    <h2>📈 Recent Volume Spikes</h2>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Market</th>
+          <th>Ratio</th>
+          <th>Smart Money?</th>
+        </tr>
+      </thead>
+      <tbody id="spikes-body">
+        <tr><td colspan="3" class="neutral">No spikes detected</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>🔔 Recent Signals</h2>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Source</th>
+          <th>Market</th>
+          <th>Strength</th>
+        </tr>
+      </thead>
+      <tbody id="signals-body">
+        <tr><td colspan="3" class="neutral">No recent signals</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let systemActive = true;
+
+function fmtMoney(n) {
+  return "$" + Number(n).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+function fmtPct(n) {
+  const val = Number(n);
+  const cls = val >= 0 ? "positive" : "negative";
+  return `<span class="${cls}">${val >= 0 ? "+" : ""}${val.toFixed(2)}%</span>`;
+}
+function fmtAddress(addr) {
+  if (!addr) return "-";
+  return addr.slice(0,6) + "..." + addr.slice(-4);
+}
+
+async function fetchAll() {
+  try {
+    // System status
+    const status = await fetch("/api/status").then(r=>r.json());
+    systemActive = status.system_active;
+    document.getElementById("status-badge").className =
+      "status-badge " + (systemActive ? "status-active" : "status-killed");
+    document.getElementById("status-badge").textContent =
+      systemActive ? "● ACTIVE" : "🚨 KILLED";
+    document.getElementById("refresh-time").textContent =
+      "Last refresh: " + new Date().toLocaleTimeString();
+
+    // Portfolio
+    const p = await fetch("/api/portfolio").then(r=>r.json());
+    document.getElementById("equity").textContent = fmtMoney(p.current_equity);
+    document.getElementById("pnl").innerHTML =
+      "P&L: " + fmtMoney(p.total_pnl) + " " + fmtPct((p.total_pnl / status.starting_capital) * 100);
+    document.getElementById("drawdown").innerHTML = fmtPct(-p.current_drawdown_pct);
+    document.getElementById("max-drawdown").textContent = "Max: " + p.max_drawdown_pct.toFixed(2) + "%";
+    document.getElementById("open-count").textContent = p.open_positions;
+    document.getElementById("closed-count").textContent = "Closed: " + p.closed_trades;
+
+    // Signals count
+    const signals = await fetch("/api/signals").then(r=>r.json());
+    document.getElementById("signals-count").textContent = signals.length;
+
+    // Arbitrage
+    const arbs = await fetch("/api/arbitrage").then(r=>r.json());
+    const arbBody = document.getElementById("arb-body");
+    if (arbs.length === 0) {
+      arbBody.innerHTML = '<tr><td colspan="5" class="neutral">No opportunities right now</td></tr>';
+    } else {
+      arbBody.innerHTML = arbs.slice(0,10).map(a => `
+        <tr>
+          <td>${a.type || "-"}</td>
+          <td>${(a.description || "-").slice(0,50)}</td>
+          <td>${fmtPct(a.profit_pct)}</td>
+          <td><span class="badge badge-${a.urgency || 'medium'}">${a.urgency || 'medium'}</span></td>
+          <td class="neutral">${a.detected_at ? new Date(a.detected_at).toLocaleTimeString() : "-"}</td>
+        </tr>
+      `).join("");
+    }
+
+    // Positions
+    const pos = await fetch("/api/positions").then(r=>r.json());
+    const posBody = document.getElementById("positions-body");
+    if (pos.length === 0) {
+      posBody.innerHTML = '<tr><td colspan="4" class="neutral">No open positions</td></tr>';
+    } else {
+      posBody.innerHTML = pos.slice(0,10).map(p => `
+        <tr>
+          <td>${p.symbol}</td>
+          <td>${p.strategy}</td>
+          <td>${fmtMoney(p.entry_price)}</td>
+          <td>${p.shares}</td>
+        </tr>
+      `).join("");
+    }
+
+    // Elite wallets
+    const wallets = await fetch("/api/elite-wallets").then(r=>r.json());
+    const walletsBody = document.getElementById("wallets-body");
+    if (wallets.length === 0) {
+      walletsBody.innerHTML = '<tr><td colspan="4" class="neutral">Run Agent 1 to populate</td></tr>';
+    } else {
+      walletsBody.innerHTML = wallets.slice(0,10).map(w => `
+        <tr>
+          <td>${fmtAddress(w.wallet_address)}</td>
+          <td class="positive">${(w.win_rate * 100).toFixed(1)}%</td>
+          <td>${(w.sharpe_score || 0).toFixed(2)}</td>
+          <td>${w.total_trades}</td>
+        </tr>
+      `).join("");
+    }
+
+    // Volume spikes
+    const spikes = await fetch("/api/volume-spikes").then(r=>r.json());
+    const spikesBody = document.getElementById("spikes-body");
+    if (spikes.length === 0) {
+      spikesBody.innerHTML = '<tr><td colspan="3" class="neutral">No spikes detected</td></tr>';
+    } else {
+      spikesBody.innerHTML = spikes.slice(0,10).map(s => `
+        <tr>
+          <td>${(s.market_question || s.market_id || "-").slice(0,40)}</td>
+          <td class="positive">${(s.spike_ratio || 0).toFixed(1)}x</td>
+          <td>${s.smart_wallet_involved ? '🎯 YES' : '-'}</td>
+        </tr>
+      `).join("");
+    }
+
+    // Signals
+    const signalsBody = document.getElementById("signals-body");
+    if (signals.length === 0) {
+      signalsBody.innerHTML = '<tr><td colspan="3" class="neutral">No recent signals</td></tr>';
+    } else {
+      signalsBody.innerHTML = signals.slice(0,10).map(s => `
+        <tr>
+          <td>${s.signal_source || "-"}</td>
+          <td>${(s.market_question || s.market_id || "-").slice(0,30)}</td>
+          <td>${((s.signal_strength || 0) * 100).toFixed(0)}%</td>
+        </tr>
+      `).join("");
+    }
+
+    // AI Summary
+    const summary = await fetch("/api/summary").then(r=>r.json());
+    document.getElementById("ai-summary").textContent =
+      summary.summary || "Run: python claude/analyzer.py to generate";
+
+  } catch (err) {
+    console.error("Refresh error:", err);
+  }
+}
+
+async function toggleKill() {
+  const action = systemActive ? "activate" : "deactivate";
+  const r = await fetch("/api/kill-switch", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({action})
+  });
+  await fetchAll();
+}
+
+// Refresh every 10 seconds
+fetchAll();
+setInterval(fetchAll, 10000);
+</script>
+
+</body>
+</html>
