@@ -1,43 +1,41 @@
 """
-smart-alpha/core/stocks/brokers/brokers.py
-Broker Integrations — Stock execution
+SmartAlpha: core/stocks/brokers/brokers.py
+Broker integrations for stock execution.
 
 Brokers:
-- Alpaca: US stocks, FREE, official API, paper trading + live ✅ RECOMMENDED for start
-- Interactive Brokers: Best execution, US + EU + global, $0.0035/share
-- Trade Republic (Germany): €1/trade, mobile-first
-- DEGIRO (EU): Cheap European broker
+  Alpaca: US stocks, free, official API, paper and live trading
+  Trading 212: US and EU stocks, Invest account, demo and live (see trading212.py)
+  Interactive Brokers: best execution, US, EU and global, $0.0035 per share
+  Trade Republic (Germany): EUR 1 per trade, no public API (manual execution)
 
-⚠️ All brokers required for LIVE trading. Paper trading available with Alpaca.
+Always start in paper or demo mode. Live trading needs explicit configuration per broker.
 """
 
 import os
 import logging
 import requests
 from pathlib import Path
-from datetime import datetime
 from dotenv import load_dotenv
 
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
-from config.settings import LOGS_DIR
-from core.database.db import get_connection, log_audit
+from core.database.db import log_audit
 from core.security.auth import require_active_system
+from core.stocks.brokers.trading212 import Trading212Broker, Trading212Error
 
-load_dotenv("config/.env")
+load_dotenv(Path(__file__).resolve().parents[3] / "config" / ".env")
 logger = logging.getLogger(__name__)
 
+EU_SUFFIXES = (".DE", ".AS", ".PA", ".SW", ".L")
 
-# ══════════════════════════════════════════════════════════
-# ALPACA — US Stocks, FREE, Best for Starting
-# Paper trading: unlimited free
-# Live trading: free, $0 commission
+
+# ALPACA: US stocks, free, best for starting
+# Paper trading: unlimited and free. Live trading: $0 commission.
 # Sign up: alpaca.markets
-# ══════════════════════════════════════════════════════════
 class AlpacaBroker:
     """
     Alpaca broker integration.
-    Set ALPACA_KEY, ALPACA_SECRET, ALPACA_PAPER (true/false) in .env
+    Set ALPACA_API_KEY and ALPACA_SECRET_KEY in config/.env
     """
 
     def __init__(self, paper: bool = True):
@@ -58,47 +56,47 @@ class AlpacaBroker:
         }
 
     def _request(self, method: str, endpoint: str,
-                  data: dict = None) -> dict | None:
+                 data: dict = None) -> dict | None:
         if not self.api_key:
             logger.warning("ALPACA_API_KEY not set")
             return None
         try:
             url = f"{self.base_url}{endpoint}"
             r = requests.request(method, url, headers=self._headers(),
-                                  json=data, timeout=10)
+                                 json=data, timeout=10)
             r.raise_for_status()
             return r.json() if r.content else {}
         except requests.RequestException as e:
             logger.error(f"Alpaca {method} {endpoint}: {e}")
             return None
 
-    # ── Account ───────────────────────────────────────
+    # Account
     def get_account(self) -> dict:
-        """Get account info — balance, buying power, equity."""
+        """Account info: balance, buying power, equity."""
         return self._request("GET", "/v2/account") or {}
 
     def get_balance(self) -> float:
-        """Get cash available."""
+        """Cash available."""
         acc = self.get_account()
         return float(acc.get("cash", 0))
 
     def get_buying_power(self) -> float:
-        """Get buying power (includes margin if enabled)."""
+        """Buying power (includes margin if enabled)."""
         acc = self.get_account()
         return float(acc.get("buying_power", 0))
 
     def get_equity(self) -> float:
-        """Get total portfolio value."""
+        """Total portfolio value."""
         acc = self.get_account()
         return float(acc.get("equity", 0))
 
-    # ── Positions ─────────────────────────────────────
+    # Positions
     def get_positions(self) -> list:
-        """Get all open positions."""
+        """All open positions."""
         return self._request("GET", "/v2/positions") or []
 
     def get_position(self, symbol: str) -> dict:
-        """Get specific position."""
+        """A specific position."""
         return self._request("GET", f"/v2/positions/{symbol}") or {}
 
     def close_position(self, symbol: str, qty: int = None) -> dict:
@@ -111,10 +109,10 @@ class AlpacaBroker:
                   f"Closed {symbol} qty={qty or 'all'}")
         return result or {}
 
-    # ── Orders ────────────────────────────────────────
+    # Orders
     @require_active_system
     def place_market_order(self, symbol: str, qty: int,
-                            side: str = "buy") -> dict:
+                           side: str = "buy") -> dict:
         """Place a market order."""
         order = {
             "symbol": symbol.upper(),
@@ -132,12 +130,12 @@ class AlpacaBroker:
 
     @require_active_system
     def place_bracket_order(self, symbol: str, qty: int,
-                             entry_price: float,
-                             stop_loss: float,
-                             take_profit: float) -> dict:
+                            entry_price: float,
+                            stop_loss: float,
+                            take_profit: float) -> dict:
         """
-        Place bracket order: entry + stop loss + take profit
-        This is the SAFEST way to trade — guarantees risk management.
+        Bracket order: entry, stop loss and take profit in one native order.
+        The safest way to trade because risk management is attached at the broker.
         """
         order = {
             "symbol": symbol.upper(),
@@ -161,9 +159,9 @@ class AlpacaBroker:
 
     @require_active_system
     def place_limit_order(self, symbol: str, qty: int,
-                           limit_price: float,
-                           side: str = "buy") -> dict:
-        """Place a limit order — only fills at price or better."""
+                          limit_price: float,
+                          side: str = "buy") -> dict:
+        """Limit order: only fills at the price or better."""
         order = {
             "symbol": symbol.upper(),
             "qty": qty,
@@ -175,7 +173,7 @@ class AlpacaBroker:
         return self._request("POST", "/v2/orders", order) or {}
 
     def get_orders(self, status: str = "open") -> list:
-        """Get orders. status: open, closed, all"""
+        """Orders. status: open, closed, all"""
         return self._request("GET", f"/v2/orders?status={status}") or []
 
     def cancel_order(self, order_id: str) -> dict:
@@ -183,14 +181,14 @@ class AlpacaBroker:
         return self._request("DELETE", f"/v2/orders/{order_id}") or {}
 
     def cancel_all_orders(self) -> dict:
-        """Cancel ALL open orders. EMERGENCY USE."""
+        """Cancel ALL open orders. Emergency use."""
         result = self._request("DELETE", "/v2/orders") or {}
         log_audit("alpaca_cancel_all", "broker", "ALL orders cancelled")
         return result
 
-    # ── Market Data ───────────────────────────────────
+    # Market data
     def get_latest_quote(self, symbol: str) -> dict:
-        """Get latest bid/ask quote."""
+        """Latest bid and ask quote."""
         try:
             r = requests.get(
                 f"{self.data_url}/v2/stocks/{symbol}/quotes/latest",
@@ -203,18 +201,18 @@ class AlpacaBroker:
             return {}
 
     def get_market_clock(self) -> dict:
-        """Check if market is open and next open/close times."""
+        """Whether the market is open, plus next open and close times."""
         return self._request("GET", "/v2/clock") or {}
 
     def is_market_open(self) -> bool:
-        """Check if US market is currently open."""
+        """Whether the US market is currently open."""
         clock = self.get_market_clock()
         return clock.get("is_open", False)
 
-    # ── Portfolio Performance ────────────────────────
+    # Portfolio performance
     def get_portfolio_history(self, period: str = "1M") -> dict:
         """
-        Get portfolio performance history.
+        Portfolio performance history.
         period: 1D, 1W, 1M, 3M, 1A (year)
         """
         return self._request(
@@ -222,10 +220,8 @@ class AlpacaBroker:
         ) or {}
 
 
-# ══════════════════════════════════════════════════════════
-# INTERACTIVE BROKERS — Best execution, requires TWS/Gateway
-# Need: ib_insync library + Trader Workstation running
-# ══════════════════════════════════════════════════════════
+# INTERACTIVE BROKERS: best execution, requires TWS or IB Gateway
+# Needs the ib_insync library and Trader Workstation running
 class InteractiveBrokers:
     """
     IBKR via ib_insync. Requires:
@@ -265,7 +261,7 @@ class InteractiveBrokers:
 
     @require_active_system
     def place_order(self, symbol: str, qty: int, action: str = "BUY",
-                     order_type: str = "MKT", limit_price: float = None) -> dict:
+                    order_type: str = "MKT", limit_price: float = None) -> dict:
         if not self.ib:
             return {"error": "Not connected"}
         try:
@@ -283,38 +279,40 @@ class InteractiveBrokers:
             return {"error": str(e)}
 
 
-# ══════════════════════════════════════════════════════════
-# BROKER FACTORY — Choose right broker for the trade
-# ══════════════════════════════════════════════════════════
+# BROKER FACTORY: choose the right broker for the trade
 def get_broker(broker_name: str = "alpaca", paper: bool = True):
-    """Factory — get a broker instance."""
-    if broker_name.lower() == "alpaca":
+    """Factory: get a broker instance. Names: alpaca, trading212 (or t212), ibkr."""
+    name = broker_name.lower()
+    if name == "alpaca":
         return AlpacaBroker(paper=paper)
-    elif broker_name.lower() == "ibkr":
+    if name in ("trading212", "t212"):
+        return Trading212Broker(paper=paper)
+    if name == "ibkr":
         b = InteractiveBrokers(paper=paper)
         b.connect()
         return b
-    else:
-        raise ValueError(f"Unknown broker: {broker_name}")
+    raise ValueError(f"Unknown broker: {broker_name}")
 
 
 def execute_signal_via_broker(signal: dict, capital: float,
-                                 broker_name: str = "alpaca",
-                                 paper: bool = True) -> dict:
+                              broker_name: str = "alpaca",
+                              paper: bool = True) -> dict:
     """
     Execute a trading signal through a broker.
-    Routes US stocks → Alpaca, EU stocks → IBKR.
+    Alpaca cannot trade EU listings, so EU symbols sent to Alpaca are routed to IBKR.
+    Trading 212 handles both US and EU listings itself.
     """
     symbol = signal["symbol"]
 
-    # Auto-route based on symbol
-    if symbol.endswith((".DE", ".AS", ".PA", ".SW", ".L")):
+    if broker_name.lower() == "alpaca" and symbol.endswith(EU_SUFFIXES):
         broker_name = "ibkr"
 
-    broker = get_broker(broker_name, paper=paper)
+    try:
+        broker = get_broker(broker_name, paper=paper)
+    except (ValueError, Trading212Error) as e:
+        return {"executed": False, "reason": str(e)}
 
-    # For Alpaca: use bracket order (safest)
-    if isinstance(broker, AlpacaBroker):
+    if isinstance(broker, (AlpacaBroker, Trading212Broker)):
         from core.stocks.risk.risk_manager import approve_trade
         approval = approve_trade(
             symbol=symbol,
@@ -333,7 +331,12 @@ def execute_signal_via_broker(signal: dict, capital: float,
             stop_loss=signal["stop_loss"],
             take_profit=signal["take_profit"]
         )
-        return {"executed": True, "broker": "alpaca", "result": result,
+        broker_label = "alpaca" if isinstance(broker, AlpacaBroker) else "trading212"
+        if not result or "error" in result:
+            reason = (result or {}).get("error", "order rejected or broker unreachable")
+            return {"executed": False, "broker": broker_label, "reason": reason,
+                    "uncertain": bool((result or {}).get("uncertain")), "approval": approval}
+        return {"executed": True, "broker": broker_label, "result": result,
                 "approval": approval}
 
     return {"executed": False, "reason": "Broker not implemented"}
@@ -345,34 +348,35 @@ if __name__ == "__main__":
     print("=" * 60)
 
     print("\n📋 Available Brokers:")
-    print("\n  1. ALPACA (RECOMMENDED for start)")
+    print("\n  1. ALPACA")
     print("     ✅ Free, paper trading unlimited")
-    print("     ✅ Official API, easy integration")
     print("     ✅ $0 commissions on US stocks")
     print("     Sign up: alpaca.markets")
 
-    print("\n  2. INTERACTIVE BROKERS")
-    print("     ✅ Best execution, US + Europe + Global")
-    print("     ✅ $0.0035/share commission")
+    print("\n  2. TRADING 212")
+    print("     ✅ Demo account with practice money")
+    print("     ✅ US and EU stocks, fractional shares")
+    print("     ⚠️  Brackets emulated: run manage_brackets() on a schedule")
+
+    print("\n  3. INTERACTIVE BROKERS")
+    print("     ✅ Best execution, US, Europe and global")
     print("     ⚠️  Requires Trader Workstation running")
-    print("     Sign up: interactivebrokers.com")
 
-    print("\n  3. TRADE REPUBLIC (Germany)")
-    print("     ✅ €1/trade flat")
-    print("     ⚠️  No public API yet — manual execution")
+    print("\n  4. TRADE REPUBLIC (Germany)")
+    print("     ⚠️  No public API: manual execution only")
 
-    print("\n📋 To activate Alpaca:")
-    print("  1. Sign up at alpaca.markets")
-    print("  2. Generate API keys")
-    print("  3. Add to .env: ALPACA_API_KEY + ALPACA_SECRET_KEY")
-    print("  4. Start with PAPER trading (free, unlimited)")
-
-    # Test connection if keys are set
     alpaca = AlpacaBroker(paper=True)
     if alpaca.api_key:
         acc = alpaca.get_account()
         if acc:
-            print(f"\n✅ Alpaca PAPER account connected!")
+            print(f"\n✅ Alpaca PAPER account connected")
             print(f"   Cash: ${float(acc.get('cash', 0)):,.2f}")
             print(f"   Equity: ${float(acc.get('equity', 0)):,.2f}")
-            print(f"   Market open: {alpaca.is_market_open()}")
+
+    t212 = Trading212Broker(paper=True)
+    if t212.api_key:
+        acc = t212.get_account()
+        if acc:
+            print(f"\n✅ Trading 212 DEMO account connected")
+            print(f"   Free cash: {(acc.get('cash') or {}).get('availableToTrade')} {acc.get('currency')}")
+            print(f"   Total value: {acc.get('totalValue')} {acc.get('currency')}")
