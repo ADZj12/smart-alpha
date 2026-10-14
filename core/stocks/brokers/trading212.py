@@ -397,9 +397,13 @@ class Trading212Broker:
         if not position:
             return {"error": f"No open position in {ticker}"}
 
+        cancelled = 0
         for order in self._open_orders_for(ticker, side="SELL"):
             self.cancel_order(order["id"])
+            cancelled += 1
         self._drop_bracket(ticker, reason="manual close")
+        if cancelled:
+            time.sleep(1.0)  # let cancelled sells release reserved shares
 
         quantity = float(position.get("quantity", 0))
         sell_qty = min(float(qty), quantity) if qty else quantity
